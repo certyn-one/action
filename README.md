@@ -2,7 +2,7 @@
 
 Official GitHub Action for Certyn CI verification.
 
-Trigger Certyn test runs, send AI instructions, and gate deployments on results.
+Trigger Certyn test runs, send AI instructions, ask Certyn to inspect release changes, and gate deployments on results.
 
 ## Quick start
 
@@ -36,6 +36,23 @@ When `instruction` is provided alongside `process_slug`, the action:
 3. Polls test results, then waits for the AI conversation to complete
 4. Outputs both test results and the AI response
 
+### Ask Certyn without a predefined process
+
+```yaml
+- uses: certyn/action@v1
+  id: certyn
+  with:
+    api_key: ${{ secrets.CERTYN_API_KEY }}
+    project_slug: my-app
+    environment_key: staging
+    instruction: |
+      Review the changes in this deployment.
+      Bump the staging environment version to ${{ github.sha }}.
+      Run the most relevant smoke coverage, inspect risky areas, and create new test cases for gaps.
+```
+
+When `instruction` is provided without `process_slug` or `tags`, the action creates an Ask Certyn run only. Certyn decides how to handle the request based on the project context and instruction.
+
 ## Inputs
 
 | Input | Required | Default | Notes |
@@ -43,8 +60,8 @@ When `instruction` is provided alongside `process_slug`, the action:
 | `api_key` | yes | - | Certyn API key |
 | `project_slug` | yes | - | Certyn project slug |
 | `environment_key` | no | - | Target environment (e.g., staging, prod) |
-| `instruction` | no | - | Natural language instruction for Certyn AI |
-| `process_slug` | conditional | - | Process to run (recommended) |
+| `instruction` | conditional | - | Natural language instruction for Certyn AI. Required when neither `process_slug` nor `tags` is provided |
+| `process_slug` | conditional | - | Process to run (recommended for deterministic CI gates) |
 | `tags` | conditional | - | Alternative to `process_slug` |
 | `api_url` | no | `https://api.certyn.io` | API base URL |
 | `repository` | no | `GITHUB_REPOSITORY` | Git metadata |
@@ -66,9 +83,9 @@ When `instruction` is provided alongside `process_slug`, the action:
 | `request_timeout_seconds` | no | `30` | Per-request HTTP timeout |
 | `http_max_attempts` | no | `4` | Retries for 429/5xx/network errors |
 
-`process_slug` and `tags` are mutually exclusive. Provide exactly one.
+`process_slug` and `tags` are mutually exclusive.
 
-`instruction` is optional and works alongside either mode.
+Provide either `instruction`, exactly one of `process_slug` or `tags`, or `instruction` plus exactly one of `process_slug` or `tags`.
 
 ## Outputs
 
@@ -128,6 +145,58 @@ jobs:
     project_slug: my-app
     tags: smoke,critical
 ```
+
+### Ask Certyn to choose what to do from release changes
+
+```yaml
+- uses: certyn/action@v1
+  id: certyn
+  with:
+    api_key: ${{ secrets.CERTYN_API_KEY }}
+    project_slug: my-app
+    environment_key: staging
+    instruction: |
+      We deployed ${{ github.sha }} to staging.
+      Review the release changes, update the environment version, run relevant smoke checks,
+      and create new test cases for any uncovered high-risk behavior.
+```
+
+### Pass release change context explicitly
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 2
+
+- name: Build change summary
+  id: changes
+  run: |
+    {
+      echo "summary<<EOF"
+      git log --oneline -20
+      echo ""
+      git diff --name-status HEAD~1..HEAD
+      echo "EOF"
+    } >> "$GITHUB_OUTPUT"
+
+- uses: certyn/action@v1
+  id: certyn
+  with:
+    api_key: ${{ secrets.CERTYN_API_KEY }}
+    project_slug: my-app
+    environment_key: staging
+    instruction: |
+      We deployed ${{ github.sha }} to staging.
+
+      Release changes:
+      ${{ steps.changes.outputs.summary }}
+
+      Bump the staging environment version.
+      Run relevant smoke coverage.
+      Create new test cases for uncovered high-risk behavior.
+```
+
+For large releases, pass a compact summary, changed file list, PR title/body, or release notes instead of a full diff.
 
 ### Fire and forget (no waiting)
 

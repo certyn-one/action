@@ -17,13 +17,13 @@ inputs:
     description: Optional environment key (for example staging)
     required: false
   instruction:
-    description: Optional natural language instruction for Certyn AI (e.g., "Bump prod to 2.3.1. Run smoke. Check checkout page."). Sent alongside the CI run — the AI processes it in the background.
+    description: Natural language instruction for Certyn AI (e.g., "Bump prod to 2.3.1. Run smoke. Check checkout page."). Can be used by itself for Ask Certyn, or alongside process_slug/tags.
     required: false
   process_slug:
-    description: Process slug to run (recommended)
+    description: Process slug to run. Mutually exclusive with tags.
     required: false
   tags:
-    description: Comma-separated, newline-separated, or JSON array of tags. Use only when process_slug is not provided.
+    description: Comma-separated, newline-separated, or JSON array of tags. Mutually exclusive with process_slug.
     required: false
   api_url:
     description: Certyn API base URL

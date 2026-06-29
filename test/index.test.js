@@ -11,9 +11,30 @@ const { run, __private } = require('../dist/index.js');
 
 function parseOutputFile(filePath) {
   const text = fs.readFileSync(filePath, 'utf8');
-  const lines = text.split('\n').filter(Boolean);
+  const lines = text.split('\n');
   const result = {};
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (!line) {
+      continue;
+    }
+
+    const heredocIndex = line.indexOf('<<');
+    if (heredocIndex > 0) {
+      const key = line.slice(0, heredocIndex);
+      const delimiter = line.slice(heredocIndex + 2);
+      const valueLines = [];
+      i += 1;
+
+      while (i < lines.length && lines[i] !== delimiter) {
+        valueLines.push(lines[i]);
+        i += 1;
+      }
+
+      result[key] = valueLines.join('\n');
+      continue;
+    }
+
     const index = line.indexOf('=');
     if (index <= 0) {
       continue;
@@ -89,6 +110,36 @@ test('parseTagsInput supports csv/newline/json', () => {
   assert.deepEqual(__private.parseTagsInput('smoke, regression'), ['smoke', 'regression']);
   assert.deepEqual(__private.parseTagsInput('smoke\ncritical\nsmoke'), ['smoke', 'critical']);
   assert.deepEqual(__private.parseTagsInput('["smoke", "critical"]'), ['smoke', 'critical']);
+});
+
+test('readConfig accepts instruction-only mode', async () => {
+  await withActionEnv({
+    INPUT_API_KEY: 'test-key',
+    INPUT_PROJECT_SLUG: 'my-app',
+    INPUT_INSTRUCTION: 'Summarize release risk and propose tests.',
+    INPUT_PROCESS_SLUG: '',
+    INPUT_TAGS: '',
+    INPUT_API_URL: 'https://api.certyn.test'
+  }, async () => {
+    const config = __private.readConfig();
+
+    assert.equal(config.instruction, 'Summarize release risk and propose tests.');
+    assert.equal(config.processSlug, '');
+    assert.deepEqual(config.tags, []);
+  });
+});
+
+test('readConfig rejects empty execution request', async () => {
+  await withActionEnv({
+    INPUT_API_KEY: 'test-key',
+    INPUT_PROJECT_SLUG: 'my-app',
+    INPUT_INSTRUCTION: '',
+    INPUT_PROCESS_SLUG: '',
+    INPUT_TAGS: '',
+    INPUT_API_URL: 'https://api.certyn.test'
+  }, async () => {
+    assert.throws(() => __private.readConfig(), /Provide 'instruction'/);
+  });
 });
 
 test('run succeeds and emits outputs for completed successful run', async () => {
@@ -188,6 +239,84 @@ test('run succeeds and emits outputs for completed successful run', async () => 
     assert.match(joinedLogs, /Still running after .*4 pending\./);
     assert.doesNotMatch(joinedLogs, /poll=1 state=/);
   });
+});
+
+test('run creates instruction-only request when no process or tags are provided', async () => {
+  let createPayload = null;
+
+  await withServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/ci/runs') {
+      let body = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req) {
+        body += chunk;
+      }
+
+      createPayload = JSON.parse(body);
+
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        runId: 'run_instruction',
+        testCaseCount: 0,
+        statusUrl: 'http://localhost/status-not-used',
+        conversationId: 'conv_123'
+      }));
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not found' }));
+  }, async (baseUrl) => {
+    const outputFile = path.join(os.tmpdir(), `certyn-action-output-${Date.now()}-instruction.txt`);
+    const summaryFile = path.join(os.tmpdir(), `certyn-action-summary-${Date.now()}-instruction.md`);
+    fs.writeFileSync(outputFile, '', 'utf8');
+    fs.writeFileSync(summaryFile, '', 'utf8');
+
+    await withActionEnv({
+      INPUT_API_KEY: 'test-key',
+      INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_INSTRUCTION: 'Bump staging to this SHA, inspect changes, and propose new test cases.',
+      INPUT_PROCESS_SLUG: '',
+      INPUT_TAGS: '',
+      INPUT_API_URL: baseUrl,
+      INPUT_WAIT_FOR_COMPLETION: 'false',
+      INPUT_HTTP_MAX_ATTEMPTS: '2',
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+      GITHUB_RUN_ID: '101',
+      GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_JOB: 'ask-certyn'
+    }, async () => {
+      await run();
+    });
+
+    assert.equal(createPayload.projectSlug, 'my-app');
+    assert.equal(createPayload.instruction, 'Bump staging to this SHA, inspect changes, and propose new test cases.');
+    assert.equal(Object.hasOwn(createPayload, 'processSlug'), false);
+    assert.equal(Object.hasOwn(createPayload, 'tags'), false);
+
+    const outputs = parseOutputFile(outputFile);
+    assert.equal(outputs.run_id, 'run_instruction');
+    assert.equal(outputs.conversation_id, 'conv_123');
+    assert.equal(outputs.test_case_count, '0');
+  });
+});
+
+test('setOutput uses heredoc format for multiline values', async () => {
+  const outputFile = path.join(os.tmpdir(), `certyn-action-output-${Date.now()}-multiline.txt`);
+  fs.writeFileSync(outputFile, '', 'utf8');
+
+  await withActionEnv({
+    GITHUB_OUTPUT: outputFile
+  }, async () => {
+    __private.setOutput('conversation_response', 'Line one\nLine two');
+  });
+
+  const raw = fs.readFileSync(outputFile, 'utf8');
+  assert.match(raw, /^conversation_response<<certyn_output\nLine one\nLine two\ncertyn_output\n$/);
+
+  const outputs = parseOutputFile(outputFile);
+  assert.equal(outputs.conversation_response, 'Line one\nLine two');
 });
 
 test('run fails when blocked is non-zero and fail_on_blocked=true', async () => {

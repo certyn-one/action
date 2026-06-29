@@ -23,9 +23,28 @@ function appendEnvFile(file, line) {
   fs.appendFileSync(file, `${line}\n`, 'utf8');
 }
 
+function makeOutputDelimiter(value) {
+  const lines = String(value).split(/\r?\n/);
+  let delimiter = 'certyn_output';
+  let counter = 0;
+
+  while (lines.includes(delimiter)) {
+    counter += 1;
+    delimiter = `certyn_output_${counter}`;
+  }
+
+  return delimiter;
+}
+
 function setOutput(name, value) {
   const normalized = value === undefined || value === null ? '' : String(value);
   if (process.env.GITHUB_OUTPUT) {
+    if (normalized.includes('\n') || normalized.includes('\r')) {
+      const delimiter = makeOutputDelimiter(normalized);
+      appendEnvFile(process.env.GITHUB_OUTPUT, `${name}<<${delimiter}\n${normalized}\n${delimiter}`);
+      return;
+    }
+
     appendEnvFile(process.env.GITHUB_OUTPUT, `${name}=${normalized}`);
     return;
   }
@@ -483,8 +502,12 @@ function readConfig() {
     httpMaxAttempts: getIntInput('http_max_attempts', 4)
   };
 
-  if ((config.processSlug ? 1 : 0) + (config.tags.length > 0 ? 1 : 0) !== 1) {
-    throw new Error("Provide exactly one of 'process_slug' or 'tags'.");
+  if (config.processSlug && config.tags.length > 0) {
+    throw new Error("Inputs 'process_slug' and 'tags' are mutually exclusive.");
+  }
+
+  if (!config.processSlug && config.tags.length === 0 && !config.instruction) {
+    throw new Error("Provide 'instruction', or exactly one of 'process_slug' or 'tags'.");
   }
 
   if (config.initialPollIntervalSeconds > config.maxPollIntervalSeconds) {
@@ -821,7 +844,8 @@ module.exports = {
     inferExternalUrl,
     inferIdempotencyKey,
     evaluateVerdict,
-    readConfig
+    readConfig,
+    setOutput
   }
 };
 
