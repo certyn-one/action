@@ -1,4 +1,4 @@
-# certyn/action
+# certyn-one/action
 
 Official GitHub Action for Certyn CI verification.
 
@@ -9,7 +9,7 @@ Trigger Certyn test runs, send AI instructions, ask Certyn to inspect release ch
 ### Run smoke tests on every PR
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
     project_slug: my-app
@@ -19,7 +19,7 @@ Trigger Certyn test runs, send AI instructions, ask Certyn to inspect release ch
 ### Post-deploy: bump version, run smoke, and explore changes
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
     project_slug: my-app
@@ -39,7 +39,7 @@ When `instruction` is provided alongside `process_slug`, the action:
 ### Ask Certyn without a predefined process
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   id: certyn
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
@@ -105,6 +105,29 @@ Provide either `instruction`, exactly one of `process_slug` or `tags`, or `instr
 
 ## Examples
 
+### PR gate with a deterministic smoke suite
+
+Use this when a pull request should fail if core tests fail or are blocked.
+
+```yaml
+name: Certyn PR Gate
+
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  certyn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: certyn-one/action@v1
+        with:
+          api_key: ${{ secrets.CERTYN_API_KEY }}
+          project_slug: my-app
+          environment_key: staging
+          process_slug: smoke-suite
+```
+
 ### Deployment pipeline with AI instructions
 
 ```yaml
@@ -123,7 +146,7 @@ jobs:
       # ... your deploy steps ...
 
       - name: Verify deployment
-        uses: certyn/action@v1
+        uses: certyn-one/action@v1
         with:
           api_key: ${{ secrets.CERTYN_API_KEY }}
           project_slug: my-app
@@ -136,10 +159,41 @@ jobs:
             Record any observations and propose new test cases.
 ```
 
+### Ask Certyn after deployment without a predefined suite
+
+Use this when Certyn should decide what to inspect based on project context and your instruction.
+
+```yaml
+name: Ask Certyn After Deploy
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  ask-certyn:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: certyn-one/action@v1
+        id: certyn
+        with:
+          api_key: ${{ secrets.CERTYN_API_KEY }}
+          project_slug: my-app
+          environment_key: staging
+          instruction: |
+            We deployed ${{ github.sha }} to staging.
+            Bump the staging environment version.
+            Inspect the riskiest user journeys affected by this release.
+            Run relevant smoke coverage and create new test cases for gaps.
+
+      - name: Print Certyn response
+        run: echo "${{ steps.certyn.outputs.conversation_response }}"
+```
+
 ### Tags instead of process slug
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
     project_slug: my-app
@@ -149,7 +203,7 @@ jobs:
 ### Ask Certyn to choose what to do from release changes
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   id: certyn
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
@@ -179,7 +233,7 @@ jobs:
       echo "EOF"
     } >> "$GITHUB_OUTPUT"
 
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   id: certyn
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
@@ -198,10 +252,49 @@ jobs:
 
 For large releases, pass a compact summary, changed file list, PR title/body, or release notes instead of a full diff.
 
+### Gate on tagged critical tests
+
+Use tags when you do not want to maintain a dedicated process for a small test subset.
+
+```yaml
+- uses: certyn-one/action@v1
+  with:
+    api_key: ${{ secrets.CERTYN_API_KEY }}
+    project_slug: my-app
+    environment_key: staging
+    tags: smoke,critical
+    fail_on_failed: true
+    fail_on_blocked: true
+```
+
+### Post-deploy smoke plus AI release notes
+
+Use `process_slug` with `instruction` when you want deterministic gating and an AI summary in the same step.
+
+```yaml
+- uses: certyn-one/action@v1
+  id: certyn
+  with:
+    api_key: ${{ secrets.CERTYN_API_KEY }}
+    project_slug: my-app
+    environment_key: prod
+    process_slug: production-smoke
+    instruction: |
+      Production was updated to ${{ github.sha }}.
+      Summarize smoke test health, user-facing risk, and recommended follow-up.
+
+- name: Add Certyn summary
+  if: always()
+  run: |
+    cat <<'EOF'
+    ${{ steps.certyn.outputs.conversation_response }}
+    EOF
+```
+
 ### Fire and forget (no waiting)
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   id: certyn
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
@@ -215,7 +308,7 @@ For large releases, pass a compact summary, changed file list, PR title/body, or
 ### Use AI response in subsequent steps
 
 ```yaml
-- uses: certyn/action@v1
+- uses: certyn-one/action@v1
   id: certyn
   with:
     api_key: ${{ secrets.CERTYN_API_KEY }}
