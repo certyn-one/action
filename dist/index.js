@@ -477,7 +477,7 @@ function readConfig() {
   const config = {
     apiKey: getStringInput('api_key', { required: true }),
     projectSlug: getStringInput('project_slug', { required: true }),
-    environmentKey: getStringInput('environment_key', { defaultValue: '' }),
+    environmentKey: getStringInput('environment_key', { required: true }),
     instruction: getStringInput('instruction', { defaultValue: '' }),
     processSlug: getStringInput('process_slug', { defaultValue: '' }),
     tags: parseTagsInput(getStringInput('tags', { defaultValue: '' })),

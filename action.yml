@@ -14,8 +14,8 @@ inputs:
     description: Certyn project slug
     required: true
   environment_key:
-    description: Optional environment key (for example staging)
-    required: false
+    description: Environment key to run against (for example production or staging). Required so the run is always tied to an explicit environment.
+    required: true
   instruction:
     description: Natural language instruction for Certyn AI (e.g., "Bump prod to 2.3.1. Run smoke. Check checkout page."). Can be used by itself for Ask Certyn, or alongside process_slug/tags.
     required: false

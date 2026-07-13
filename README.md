@@ -59,7 +59,7 @@ When `instruction` is provided without `process_slug` or `tags`, the action crea
 |---|---|---|---|
 | `api_key` | yes | - | Certyn API key |
 | `project_slug` | yes | - | Certyn project slug |
-| `environment_key` | no | - | Target environment (e.g., staging, prod) |
+| `environment_key` | yes | - | Target environment (e.g., staging, prod) |
 | `instruction` | conditional | - | Natural language instruction for Certyn AI. Required when neither `process_slug` nor `tags` is provided |
 | `process_slug` | conditional | - | Process to run (recommended for deterministic CI gates) |
 | `tags` | conditional | - | Alternative to `process_slug` |

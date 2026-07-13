@@ -116,6 +116,7 @@ test('readConfig accepts instruction-only mode', async () => {
   await withActionEnv({
     INPUT_API_KEY: 'test-key',
     INPUT_PROJECT_SLUG: 'my-app',
+    INPUT_ENVIRONMENT_KEY: 'production',
     INPUT_INSTRUCTION: 'Summarize release risk and propose tests.',
     INPUT_PROCESS_SLUG: '',
     INPUT_TAGS: '',
@@ -129,10 +130,22 @@ test('readConfig accepts instruction-only mode', async () => {
   });
 });
 
+test('readConfig requires environment_key', async () => {
+  await withActionEnv({
+    INPUT_API_KEY: 'test-key',
+    INPUT_PROJECT_SLUG: 'my-app',
+    INPUT_INSTRUCTION: 'Run smoke.',
+    INPUT_API_URL: 'https://api.certyn.test'
+  }, async () => {
+    assert.throws(() => __private.readConfig(), /environment_key' is required/);
+  });
+});
+
 test('readConfig rejects empty execution request', async () => {
   await withActionEnv({
     INPUT_API_KEY: 'test-key',
     INPUT_PROJECT_SLUG: 'my-app',
+    INPUT_ENVIRONMENT_KEY: 'production',
     INPUT_INSTRUCTION: '',
     INPUT_PROCESS_SLUG: '',
     INPUT_TAGS: '',
@@ -207,6 +220,7 @@ test('run succeeds and emits outputs for completed successful run', async () => 
       await withActionEnv({
         INPUT_API_KEY: 'test-key',
         INPUT_PROJECT_SLUG: 'my-app',
+        INPUT_ENVIRONMENT_KEY: 'production',
         INPUT_PROCESS_SLUG: 'smoke-suite',
         INPUT_API_URL: baseUrl,
         INPUT_WAIT_FOR_COMPLETION: 'true',
@@ -275,6 +289,7 @@ test('run creates instruction-only request when no process or tags are provided'
     await withActionEnv({
       INPUT_API_KEY: 'test-key',
       INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_ENVIRONMENT_KEY: 'production',
       INPUT_INSTRUCTION: 'Bump staging to this SHA, inspect changes, and propose new test cases.',
       INPUT_PROCESS_SLUG: '',
       INPUT_TAGS: '',
@@ -359,6 +374,7 @@ test('run fails when blocked is non-zero and fail_on_blocked=true', async () => 
     await withActionEnv({
       INPUT_API_KEY: 'test-key',
       INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_ENVIRONMENT_KEY: 'production',
       INPUT_PROCESS_SLUG: 'smoke-suite',
       INPUT_API_URL: baseUrl,
       INPUT_WAIT_FOR_COMPLETION: 'true',
