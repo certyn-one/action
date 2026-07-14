@@ -317,6 +317,53 @@ test('run creates instruction-only request when no process or tags are provided'
   });
 });
 
+test('run infers commit message title from the push event payload', async () => {
+  let createPayload = null;
+
+  await withServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/ci/runs') {
+      let body = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req) {
+        body += chunk;
+      }
+      createPayload = JSON.parse(body);
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ runId: 'run_commitmsg', testCaseCount: 0, statusUrl: 'http://localhost/x' }));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not found' }));
+  }, async (baseUrl) => {
+    const outputFile = path.join(os.tmpdir(), `certyn-action-output-${Date.now()}-commitmsg.txt`);
+    const eventFile = path.join(os.tmpdir(), `certyn-action-event-${Date.now()}.json`);
+    fs.writeFileSync(outputFile, '', 'utf8');
+    fs.writeFileSync(eventFile, JSON.stringify({
+      head_commit: { message: 'ci: upload Playwright results via action\n\nbody line' }
+    }), 'utf8');
+
+    await withActionEnv({
+      INPUT_API_KEY: 'test-key',
+      INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_ENVIRONMENT_KEY: 'production',
+      INPUT_PROCESS_SLUG: 'smoke-suite',
+      INPUT_API_URL: baseUrl,
+      INPUT_WAIT_FOR_COMPLETION: 'false',
+      INPUT_HTTP_MAX_ATTEMPTS: '2',
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_EVENT_PATH: eventFile,
+      GITHUB_RUN_ID: '202',
+      GITHUB_RUN_ATTEMPT: '1',
+      GITHUB_JOB: 'certyn-run'
+    }, async () => {
+      await run();
+    });
+
+    // Full message is sent; the backend trims it to the first line for display.
+    assert.equal(createPayload.commitMessage, 'ci: upload Playwright results via action\n\nbody line');
+  });
+});
+
 test('setOutput uses heredoc format for multiline values', async () => {
   const outputFile = path.join(os.tmpdir(), `certyn-action-output-${Date.now()}-multiline.txt`);
   fs.writeFileSync(outputFile, '', 'utf8');

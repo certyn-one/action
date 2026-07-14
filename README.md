@@ -67,6 +67,7 @@ When `instruction` is provided without `process_slug` or `tags`, the action crea
 | `repository` | no | `GITHUB_REPOSITORY` | Git metadata |
 | `ref` | no | `GITHUB_REF_NAME` | Git metadata |
 | `commit_sha` | no | `GITHUB_SHA` | Git metadata |
+| `commit_message` | no | push head commit / PR title | Shown as the run title in Certyn |
 | `event` | no | `GITHUB_EVENT_NAME` | Git metadata |
 | `external_url` | no | current Actions run URL | Link back to CI |
 | `idempotency_key` | no | auto-generated | Prevents duplicate runs on retries |

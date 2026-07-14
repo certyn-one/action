@@ -184,6 +184,29 @@ function inferIdempotencyKey() {
   return `${runId}-${runAttempt}-${job}`;
 }
 
+// Pull the commit title from the event payload so runs read as the change that
+// triggered them. push -> head_commit.message; pull_request -> the PR title.
+function inferCommitMessage() {
+  const eventPath = process.env.GITHUB_EVENT_PATH;
+  if (!eventPath) {
+    return '';
+  }
+
+  try {
+    const event = JSON.parse(fs.readFileSync(eventPath, 'utf8'));
+    if (event && event.head_commit && typeof event.head_commit.message === 'string') {
+      return event.head_commit.message;
+    }
+    if (event && event.pull_request && typeof event.pull_request.title === 'string') {
+      return event.pull_request.title;
+    }
+  } catch {
+    // Malformed or unreadable event payload — metadata only, so degrade quietly.
+  }
+
+  return '';
+}
+
 function extractErrorMessage(response) {
   if (response.json && typeof response.json === 'object') {
     const fromError = typeof response.json.error === 'string' ? response.json.error : '';
@@ -486,6 +509,7 @@ function readConfig() {
     repository: getStringInput('repository', { defaultValue: process.env.GITHUB_REPOSITORY || '' }),
     ref: getStringInput('ref', { defaultValue: process.env.GITHUB_REF_NAME || process.env.GITHUB_REF || '' }),
     commitSha: getStringInput('commit_sha', { defaultValue: process.env.GITHUB_SHA || '' }),
+    commitMessage: getStringInput('commit_message', { defaultValue: inferCommitMessage() }),
     event: getStringInput('event', { defaultValue: process.env.GITHUB_EVENT_NAME || '' }),
     externalUrl: getStringInput('external_url', { defaultValue: inferExternalUrl() }),
     idempotencyKey: getStringInput('idempotency_key', { defaultValue: inferIdempotencyKey() }),
@@ -565,6 +589,10 @@ function buildCreatePayload(config) {
 
   if (config.commitSha) {
     payload.commitSha = config.commitSha;
+  }
+
+  if (config.commitMessage) {
+    payload.commitMessage = config.commitMessage;
   }
 
   if (config.event) {

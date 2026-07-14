@@ -38,6 +38,9 @@ inputs:
   commit_sha:
     description: Optional commit SHA metadata sent to Certyn (defaults to GITHUB_SHA)
     required: false
+  commit_message:
+    description: Optional commit message shown as the run title in Certyn (defaults to the push head commit message or the pull request title).
+    required: false
   event:
     description: Optional event metadata sent to Certyn (defaults to GITHUB_EVENT_NAME)
     required: false
