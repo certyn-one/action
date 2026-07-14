@@ -391,3 +391,122 @@ test('run fails when blocked is non-zero and fail_on_blocked=true', async () => 
     });
   });
 });
+
+test('readConfig requires suite in upload mode', async () => {
+  await withActionEnv({
+    INPUT_API_KEY: 'test-key',
+    INPUT_PROJECT_SLUG: 'my-app',
+    INPUT_ENVIRONMENT_KEY: 'production',
+    INPUT_RESULTS_FILE: '/tmp/does-not-matter.json',
+    INPUT_API_URL: 'https://api.certyn.test'
+  }, async () => {
+    assert.throws(() => __private.readConfig(), /'suite' is required/);
+  });
+});
+
+test('run uploads results with correct content-type and body', async () => {
+  const reportFile = path.join(os.tmpdir(), `certyn-report-${Date.now()}.json`);
+  const reportBody = JSON.stringify({ suites: [{ title: 'checkout' }], errors: [] });
+  fs.writeFileSync(reportFile, reportBody, 'utf8');
+
+  let received = null;
+
+  await withServer(async (req, res) => {
+    if (req.method === 'POST' && req.url.startsWith('/api/ci/results')) {
+      let body = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req) {
+        body += chunk;
+      }
+
+      received = {
+        url: req.url,
+        contentType: req.headers['content-type'],
+        apiKey: req.headers['x-api-key'],
+        body
+      };
+
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        runId: 'run_upload',
+        total: 3,
+        passed: 2,
+        failed: 1,
+        skipped: 0,
+        hasFailures: true,
+        statusUrl: 'http://localhost/status',
+        appUrl: 'http://localhost/app'
+      }));
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not found' }));
+  }, async (baseUrl) => {
+    const outputFile = path.join(os.tmpdir(), `certyn-action-output-${Date.now()}-upload.txt`);
+    fs.writeFileSync(outputFile, '', 'utf8');
+
+    await withActionEnv({
+      INPUT_API_KEY: 'test-key',
+      INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_ENVIRONMENT_KEY: 'production',
+      INPUT_RESULTS_FILE: reportFile,
+      INPUT_RESULTS_FORMAT: 'playwright',
+      INPUT_SUITE: 'playwright-e2e',
+      INPUT_SUITE_NAME: 'Playwright E2E',
+      INPUT_FAIL_ON_FAILED: 'false',
+      INPUT_API_URL: baseUrl,
+      INPUT_HTTP_MAX_ATTEMPTS: '2',
+      GITHUB_OUTPUT: outputFile
+    }, async () => {
+      await run();
+    });
+
+    assert.ok(received, 'server received the upload');
+    assert.equal(received.contentType, 'application/json');
+    assert.equal(received.apiKey, 'test-key');
+    assert.equal(received.body, reportBody);
+    assert.match(received.url, /projectSlug=my-app/);
+    assert.match(received.url, /suite=playwright-e2e/);
+    assert.match(received.url, /format=playwright/);
+    assert.match(received.url, /environmentKey=production/);
+
+    const outputs = parseOutputFile(outputFile);
+    assert.equal(outputs.run_id, 'run_upload');
+    assert.equal(outputs.total, '3');
+    assert.equal(outputs.passed, '2');
+    assert.equal(outputs.failed, '1');
+    assert.equal(outputs.conclusion, 'failure');
+  });
+
+  fs.rmSync(reportFile, { force: true });
+});
+
+test('run fails upload when fail_on_failed and failures present', async () => {
+  const reportFile = path.join(os.tmpdir(), `certyn-report-fail-${Date.now()}.json`);
+  fs.writeFileSync(reportFile, JSON.stringify({ suites: [] }), 'utf8');
+
+  await withServer(async (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ runId: 'run_x', total: 1, passed: 0, failed: 1, skipped: 0, hasFailures: true }));
+  }, async (baseUrl) => {
+    const outputFile = path.join(os.tmpdir(), `certyn-out-fail-${Date.now()}.txt`);
+    fs.writeFileSync(outputFile, '', 'utf8');
+
+    await withActionEnv({
+      INPUT_API_KEY: 'test-key',
+      INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_ENVIRONMENT_KEY: 'production',
+      INPUT_RESULTS_FILE: reportFile,
+      INPUT_SUITE: 'e2e',
+      INPUT_FAIL_ON_FAILED: 'true',
+      INPUT_API_URL: baseUrl,
+      INPUT_HTTP_MAX_ATTEMPTS: '2',
+      GITHUB_OUTPUT: outputFile
+    }, async () => {
+      await assert.rejects(async () => { await run(); }, /contain failures/);
+    });
+  });
+
+  fs.rmSync(reportFile, { force: true });
+});

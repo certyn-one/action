@@ -82,10 +82,33 @@ When `instruction` is provided without `process_slug` or `tags`, the action crea
 | `cancel_reason` | no | `Cancelled by certyn/action` | Cancel reason |
 | `request_timeout_seconds` | no | `30` | Per-request HTTP timeout |
 | `http_max_attempts` | no | `4` | Retries for 429/5xx/network errors |
+| `results_file` | no | - | Path to a test report to upload. When set, the action **uploads results** instead of triggering a run |
+| `results_format` | no | `playwright` | `playwright` (JSON) or `junit` (XML) |
+| `suite` | conditional | - | Stable suite id for uploaded results (required with `results_file`) |
+| `suite_name` | no | - | Human-readable suite name for uploaded results |
 
 `process_slug` and `tags` are mutually exclusive.
 
 Provide either `instruction`, exactly one of `process_slug` or `tags`, or `instruction` plus exactly one of `process_slug` or `tags`.
+
+## Upload test results
+
+Set `results_file` to push a report your pipeline already produced (Playwright JSON, JUnit XML) into Certyn. The action sends the correct `Content-Type`, retries transient failures, and surfaces pass/fail counts as outputs.
+
+```yaml
+- name: Run Playwright
+  run: npx playwright test --reporter=json > playwright-report.json || true
+- name: Upload results to Certyn
+  if: always()
+  uses: certyn-one/action@v1
+  with:
+    api_key: ${{ secrets.CERTYN_API_KEY }}
+    project_slug: ${{ vars.CERTYN_PROJECT_SLUG }}
+    environment_key: production
+    results_file: playwright-report.json
+    results_format: playwright
+    suite: playwright-e2e
+```
 
 ## Outputs
 

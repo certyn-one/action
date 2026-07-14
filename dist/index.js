@@ -219,6 +219,7 @@ async function requestJson(url, options) {
     method,
     headers,
     body,
+    bodyRaw,
     maxAttempts,
     requestTimeoutMs,
     retryLabel
@@ -232,7 +233,7 @@ async function requestJson(url, options) {
       const response = await fetch(url, {
         method,
         headers,
-        body: body ? JSON.stringify(body) : undefined,
+        body: bodyRaw !== undefined ? bodyRaw : (body ? JSON.stringify(body) : undefined),
         signal: controller.signal
       });
 
@@ -499,8 +500,28 @@ function readConfig() {
     cancelOnJobCancel: getBooleanInput('cancel_on_job_cancel', true),
     cancelReason: getStringInput('cancel_reason', { defaultValue: 'Cancelled by certyn/action' }),
     requestTimeoutMs: getIntInput('request_timeout_seconds', 30) * 1000,
-    httpMaxAttempts: getIntInput('http_max_attempts', 4)
+    httpMaxAttempts: getIntInput('http_max_attempts', 4),
+    // Upload mode: push results from a test report your pipeline already produced.
+    resultsFile: getStringInput('results_file', { defaultValue: '' }),
+    resultsFormat: getStringInput('results_format', { defaultValue: 'playwright' }).toLowerCase(),
+    suite: getStringInput('suite', { defaultValue: '' }),
+    suiteName: getStringInput('suite_name', { defaultValue: '' })
   };
+
+  // Presence of results_file switches the action from triggering a run to uploading results.
+  config.mode = config.resultsFile ? 'upload' : 'trigger';
+
+  if (config.mode === 'upload') {
+    if (!['playwright', 'junit'].includes(config.resultsFormat)) {
+      throw new Error("Input 'results_format' must be 'playwright' or 'junit'.");
+    }
+
+    if (!config.suite) {
+      throw new Error("Input 'suite' is required when uploading results.");
+    }
+
+    return config;
+  }
 
   if (config.processSlug && config.tags.length > 0) {
     throw new Error("Inputs 'process_slug' and 'tags' are mutually exclusive.");
@@ -645,8 +666,105 @@ async function pollConversation(config, conversationId) {
   logWarn(`Conversation ${conversationId} still processing after 2 minutes. Continuing without waiting.`);
 }
 
+async function uploadResults(config) {
+  if (!fs.existsSync(config.resultsFile)) {
+    throw new Error(`Input 'results_file' points to a file that does not exist: ${config.resultsFile}`);
+  }
+
+  const body = fs.readFileSync(config.resultsFile, 'utf8');
+  if (!body.trim()) {
+    throw new Error(`Results file '${config.resultsFile}' is empty.`);
+  }
+
+  const contentType = config.resultsFormat === 'junit' ? 'application/xml' : 'application/json';
+  const headers = {
+    'Content-Type': contentType,
+    'X-API-Key': config.apiKey,
+    'User-Agent': 'certyn/action@v1'
+  };
+  if (config.idempotencyKey) {
+    headers['Idempotency-Key'] = config.idempotencyKey;
+  }
+
+  const params = new URLSearchParams();
+  params.set('projectSlug', config.projectSlug);
+  params.set('suite', config.suite);
+  if (config.suiteName) params.set('suiteName', config.suiteName);
+  if (config.environmentKey) params.set('environmentKey', config.environmentKey);
+  params.set('format', config.resultsFormat);
+  if (config.commitSha) params.set('commitSha', config.commitSha);
+  if (config.ref) params.set('ref', config.ref);
+  if (config.event) params.set('event', config.event);
+  if (config.externalUrl) params.set('externalUrl', config.externalUrl);
+
+  const url = `${config.apiUrl}/api/ci/results?${params.toString()}`;
+  logInfo(`Uploading ${config.resultsFormat} results from '${config.resultsFile}' to project '${config.projectSlug}' (suite: ${config.suite}, environment: ${config.environmentKey}).`);
+
+  const response = await requestJson(url, {
+    method: 'POST',
+    headers,
+    bodyRaw: body,
+    maxAttempts: config.httpMaxAttempts,
+    requestTimeoutMs: config.requestTimeoutMs,
+    retryLabel: 'upload results'
+  });
+
+  if (!response.ok) {
+    throw new Error(`Upload results failed (${response.status}): ${extractErrorMessage(response)}`);
+  }
+
+  const json = response.json || {};
+  const runId = json.runId ? String(json.runId) : '';
+  const statusUrl = json.statusUrl
+    ? String(json.statusUrl)
+    : (runId ? `${config.apiUrl}/api/ci/runs/${encodeURIComponent(runId)}` : '');
+
+  if (runId) setOutput('run_id', runId);
+  if (statusUrl) setOutput('status_url', statusUrl);
+  setOutput('app_url', json.appUrl ? String(json.appUrl) : '');
+  setStatusOutputs({
+    state: 'completed',
+    conclusion: json.hasFailures ? 'failure' : 'success',
+    total: json.total,
+    passed: json.passed,
+    failed: json.failed,
+    blocked: 0,
+    pending: 0,
+    skipped: json.skipped,
+    appUrl: json.appUrl || ''
+  });
+
+  const total = parseCounter(json.total);
+  const passed = parseCounter(json.passed);
+  const failed = parseCounter(json.failed);
+  logInfo(`Results uploaded${runId ? `: run ${runId}` : ''}. Passed ${passed}/${total}, failed ${failed}.`);
+
+  appendSummary([
+    '## Certyn Results Upload',
+    '',
+    `- Suite: \`${config.suite}\``,
+    `- Format: \`${config.resultsFormat}\``,
+    runId ? `- Run ID: \`${runId}\`` : '- Run ID: (not returned)',
+    statusUrl ? `- Status URL: ${statusUrl}` : '',
+    '',
+    '| total | passed | failed | skipped |',
+    '|---:|---:|---:|---:|',
+    `| ${total} | ${passed} | ${failed} | ${parseCounter(json.skipped)} |`
+  ]);
+
+  if (config.failOnFailed && parseCounter(json.failed) > 0) {
+    throw new Error(`Uploaded results contain failures (${parseCounter(json.failed)} failed).`);
+  }
+}
+
 async function run() {
   const config = readConfig();
+
+  if (config.mode === 'upload') {
+    await uploadResults(config);
+    return;
+  }
+
   const headers = buildHeaders(config);
   const createPayload = buildCreatePayload(config);
 

@@ -1,5 +1,5 @@
 name: Certyn CI Runs
-description: Trigger Certyn CI runs, poll status, and fail the workflow based on verification results.
+description: Trigger Certyn CI runs (or upload test results), poll status, and fail the workflow based on verification results.
 author: Certyn
 
 branding:
@@ -95,6 +95,19 @@ inputs:
     description: Max HTTP attempts for transient failures (429/5xx/network)
     required: false
     default: "4"
+  results_file:
+    description: Path to a test report to upload (e.g. playwright-report.json). When set, the action uploads results instead of triggering a run.
+    required: false
+  results_format:
+    description: Format of results_file — "playwright" (JSON) or "junit" (XML).
+    required: false
+    default: playwright
+  suite:
+    description: Stable suite identifier for uploaded results (e.g. playwright-e2e). Required when results_file is set.
+    required: false
+  suite_name:
+    description: Optional human-readable suite name for uploaded results.
+    required: false
 
 outputs:
   run_id:
