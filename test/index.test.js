@@ -439,6 +439,71 @@ test('run fails when blocked is non-zero and fail_on_blocked=true', async () => 
   });
 });
 
+test('run surfaces agent verdict as outputs and summary', async () => {
+  await withServer(async (req, res) => {
+    if (req.method === 'POST' && req.url === '/api/ci/runs') {
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        runId: 'run_verdict',
+        testCaseCount: 0,
+        statusUrl: 'http://localhost/status-not-used'
+      }));
+      return;
+    }
+
+    if (req.method === 'GET' && req.url === '/api/ci/runs/run_verdict') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        runId: 'run_verdict',
+        state: 'completed',
+        conclusion: 'success',
+        total: 1,
+        passed: 1,
+        failed: 0,
+        blocked: 0,
+        pending: 0,
+        skipped: 0,
+        retryAfterSeconds: 0,
+        verdictOutcome: 'passed',
+        verdictSummary: 'Home page loaded and version bumped to 1.1.42.'
+      }));
+      return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'not found' }));
+  }, async (baseUrl) => {
+    const outputFile = path.join(os.tmpdir(), `certyn-action-output-${Date.now()}-verdict.txt`);
+    const summaryFile = path.join(os.tmpdir(), `certyn-action-summary-${Date.now()}-verdict.md`);
+    fs.writeFileSync(outputFile, '', 'utf8');
+    fs.writeFileSync(summaryFile, '', 'utf8');
+
+    await withActionEnv({
+      INPUT_API_KEY: 'test-key',
+      INPUT_PROJECT_SLUG: 'my-app',
+      INPUT_ENVIRONMENT_KEY: 'production',
+      INPUT_PROCESS_SLUG: 'smoke-suite',
+      INPUT_API_URL: baseUrl,
+      INPUT_WAIT_FOR_COMPLETION: 'true',
+      INPUT_TIMEOUT_SECONDS: '20',
+      INPUT_INITIAL_POLL_INTERVAL_SECONDS: '1',
+      INPUT_MAX_POLL_INTERVAL_SECONDS: '2',
+      INPUT_HTTP_MAX_ATTEMPTS: '2',
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile
+    }, async () => {
+      await run();
+    });
+
+    const outputs = parseOutputFile(outputFile);
+    assert.equal(outputs.verdict_outcome, 'passed');
+    assert.equal(outputs.verdict_summary, 'Home page loaded and version bumped to 1.1.42.');
+
+    const summary = fs.readFileSync(summaryFile, 'utf8');
+    assert.match(summary, /Agent verdict:.*passed.*Home page loaded/);
+  });
+});
+
 test('readConfig requires suite in upload mode', async () => {
   await withActionEnv({
     INPUT_API_KEY: 'test-key',
@@ -502,6 +567,7 @@ test('run uploads results with correct content-type and body', async () => {
       INPUT_SUITE: 'playwright-e2e',
       INPUT_SUITE_NAME: 'Playwright E2E',
       INPUT_FAIL_ON_FAILED: 'false',
+      INPUT_COMMIT_MESSAGE: 'fix: expired card message',
       INPUT_API_URL: baseUrl,
       INPUT_HTTP_MAX_ATTEMPTS: '2',
       GITHUB_OUTPUT: outputFile
@@ -517,6 +583,7 @@ test('run uploads results with correct content-type and body', async () => {
     assert.match(received.url, /suite=playwright-e2e/);
     assert.match(received.url, /format=playwright/);
     assert.match(received.url, /environmentKey=production/);
+    assert.match(received.url, /commitMessage=fix%3A\+expired\+card\+message/);
 
     const outputs = parseOutputFile(outputFile);
     assert.equal(outputs.run_id, 'run_upload');

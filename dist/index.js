@@ -427,6 +427,10 @@ function buildSummary(runId, statusUrl, status, verdict) {
     `| ${parseCounter(status.total)} | ${parseCounter(status.passed)} | ${parseCounter(status.failed)} | ${parseCounter(status.blocked)} | ${parseCounter(status.pending)} | ${parseCounter(status.skipped)} |`
   ];
 
+  if (status.verdictOutcome) {
+    lines.push('', `**Agent verdict:** ${status.verdictOutcome}${status.verdictSummary ? ` — ${status.verdictSummary}` : ''}`);
+  }
+
   if (!verdict.ok) {
     lines.push('', `**Result:** ${verdict.reason}`);
   }
@@ -443,6 +447,8 @@ function setStatusOutputs(status) {
   setOutput('blocked', parseCounter(status.blocked));
   setOutput('pending', parseCounter(status.pending));
   setOutput('skipped', parseCounter(status.skipped));
+  setOutput('verdict_outcome', status.verdictOutcome || '');
+  setOutput('verdict_summary', status.verdictSummary || '');
 
   if (status.appUrl) {
     setOutput('app_url', status.appUrl);
@@ -720,7 +726,9 @@ async function uploadResults(config) {
   if (config.suiteName) params.set('suiteName', config.suiteName);
   if (config.environmentKey) params.set('environmentKey', config.environmentKey);
   params.set('format', config.resultsFormat);
+  if (config.repository) params.set('repository', config.repository);
   if (config.commitSha) params.set('commitSha', config.commitSha);
+  if (config.commitMessage) params.set('commitMessage', config.commitMessage);
   if (config.ref) params.set('ref', config.ref);
   if (config.event) params.set('event', config.event);
   if (config.externalUrl) params.set('externalUrl', config.externalUrl);
@@ -923,7 +931,9 @@ async function run() {
       blocked: parseCounter(status.blocked),
       pending: parseCounter(status.pending),
       skipped: parseCounter(status.skipped),
-      appUrl: status.appUrl || lastStatus.appUrl || ''
+      appUrl: status.appUrl || lastStatus.appUrl || '',
+      verdictOutcome: status.verdictOutcome || '',
+      verdictSummary: status.verdictSummary || ''
     };
 
     const now = Date.now();
@@ -942,6 +952,10 @@ async function run() {
     if (TERMINAL_STATES.has(state)) {
       unregisterSignalHandlers();
       setStatusOutputs(lastStatus);
+
+      if (lastStatus.verdictOutcome) {
+        logInfo(`Agent verdict: ${lastStatus.verdictOutcome}${lastStatus.verdictSummary ? ` — ${lastStatus.verdictSummary}` : ''}`);
+      }
 
       const verdict = evaluateVerdict(state, lastStatus, config);
       appendSummary(buildSummary(runId, statusUrl, lastStatus, verdict));

@@ -139,6 +139,10 @@ outputs:
     description: Pending count
   skipped:
     description: Skipped count
+  verdict_outcome:
+    description: Agent-reported CI verdict ("passed" or "failed"; empty if the agent did not report one)
+  verdict_summary:
+    description: One-line agent summary of what was verified and why it passed or failed
   conversation_id:
     description: Certyn conversation ID (when instruction is provided)
   conversation_state:

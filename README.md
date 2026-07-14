@@ -123,6 +123,8 @@ Set `results_file` to push a report your pipeline already produced (Playwright J
 | `state` | Final run state (`completed` or `cancelled`) |
 | `conclusion` | Final outcome (`success`, `failure`, `action_required`, `neutral`, `cancelled`) |
 | `total`, `passed`, `failed`, `blocked`, `pending`, `skipped` | Test counters |
+| `verdict_outcome` | Agent-reported CI verdict (`passed` / `failed`; empty if none) |
+| `verdict_summary` | One-line agent summary of what was verified and why |
 | `conversation_id` | AI conversation ID (when `instruction` is provided) |
 | `conversation_state` | Conversation state (`idle`, `failed`, `processing`) |
 | `conversation_response` | AI response text |
